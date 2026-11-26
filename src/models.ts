@@ -13,7 +13,8 @@ export const Assessment = model('Assessment', new Schema({
 const asg = new Schema({ assessment: ref('Assessment'), student: ref('User') }); asg.index({ assessment: 1, student: 1 }, { unique: true }); asg.index({ student: 1, assessment: 1 })
 export const Assignment = model('Assignment', asg)
 const submissionSchema = new Schema({ assessment: ref('Assessment'), student: ref('User'), zip_path: String, file_id: Schema.Types.ObjectId, cloudinary_url: String, code_files_url: String, github_url: String, version: { type: Number, default: 1 },
-  code_files: { type: Array, default: [] }, theory_questions: { type: Array, default: [] }, theory_answers: { type: Array, default: [] }, theory_submitted: { type: Boolean, default: false },
+  // Legacy inline source files remain readable, but new records keep source in Cloudinary.
+  code_files: { type: Array }, theory_questions: { type: Array, default: [] }, theory_answers: { type: Array, default: [] }, theory_submitted: { type: Boolean, default: false },
   status: { type: String, enum: ['workspace', 'submitted', 'theory_pending', 'evaluating', 'review', 'published'], default: 'workspace' }, created_at: { type: Date, default: Date.now } })
 submissionSchema.index({ assessment: 1, student: 1, created_at: -1 })
 submissionSchema.index({ created_at: -1 })

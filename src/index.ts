@@ -502,7 +502,6 @@ app.get('/api/submissions/:id/download', auth('admin'), h(async (req: any, res: 
   if (s.zip_path && fs.existsSync(s.zip_path)) return res.download(path.resolve(s.zip_path))
   const cloudinaryUrl = (s as any).cloudinary_url
   if (cloudinaryUrl) {
-    if (!isChunkedCloudinaryAsset(cloudinaryUrl)) return res.redirect(cloudinaryUrl)
     const buffer = await downloadCloudinaryAsset(cloudinaryUrl)
     res.setHeader('Content-Type', 'application/zip')
     res.setHeader('Content-Disposition', 'attachment; filename="submission.zip"')

@@ -33,16 +33,19 @@ const readCloudinaryWorkspaceFiles = async (url?: string) => {
 
 const deleteFromCloudinary = deleteCloudinaryAsset
 
-const frontendOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://localhost:5174,http://localhost:5175')
-  .split(',')
-  .map(o => o.trim())
-  .filter(Boolean)
+const frontendOrigins = new Set([
+  'https://code-grade-frontend.vercel.app',
+  ...(process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://localhost:5174,http://localhost:5175')
+    .split(',')
+    .map(o => o.trim())
+    .filter(Boolean),
+])
 
 const app = express()
 app.disable('x-powered-by')
 app.use(
   cors({
-    origin: (origin, cb) => cb(null, !origin || frontendOrigins.includes(origin)),
+    origin: (origin, cb) => cb(null, !origin || frontendOrigins.has(origin)),
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   })

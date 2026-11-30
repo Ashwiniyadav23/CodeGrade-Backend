@@ -39,7 +39,9 @@ export async function uploadCloudinaryAsset(filePath: string, folder: string, pu
   const chunkUrls: string[] = []
   for (let offset = 0, index = 0; offset < data.length; offset += MAX_RAW_ASSET_BYTES, index++) {
     const chunk = data.subarray(offset, Math.min(offset + MAX_RAW_ASSET_BYTES, data.length))
-    const chunkName = `${baseId}.part-${String(index + 1).padStart(3, '0')}.bin`
+    // Keep arbitrary chunk bytes in raw assets with an extension allowed by
+    // Cloudinary accounts that reject the generic .bin extension.
+    const chunkName = `${baseId}.part-${String(index + 1).padStart(3, '0')}.json`
     chunkUrls.push(await uploadCloudinaryBuffer(chunk, `${folder}/parts`, chunkName))
   }
 

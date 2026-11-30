@@ -160,8 +160,7 @@ async function evaluateSubmissionNow(sub: any, A: any) {
   return evaluateSource(await submissionCode(sub), A)
 }
 
-export const providerResponse = async (prompt: string) => {
-  const provider = (process.env.AI_PROVIDER || (process.env.GROQ_API_KEY ? 'groq' : process.env.GEMINI_API_KEY ? 'gemini' : process.env.ANTHROPIC_API_KEY ? 'anthropic' : 'ollama')).toLowerCase()
+const requestProvider = async (prompt: string, provider: string) => {
   if (!['gemini', 'anthropic', 'groq', 'ollama'].includes(provider)) throw new Error(`Unsupported AI_PROVIDER "${provider}".`)
   if (provider === 'gemini' && !process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured for AI evaluation.')
   if (provider === 'anthropic' && !process.env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is not configured for AI evaluation.')
@@ -227,6 +226,42 @@ export const providerResponse = async (prompt: string) => {
     return JSON.parse(text.slice(start, end + 1))
   }
   throw new Error('AI provider is temporarily unavailable. Please retry shortly.')
+}
+
+const providerConfigured = (provider: string, primary: string) => provider === 'gemini'
+  ? !!process.env.GEMINI_API_KEY
+  : provider === 'anthropic'
+    ? !!process.env.ANTHROPIC_API_KEY
+    : provider === 'groq'
+      ? !!process.env.GROQ_API_KEY
+      : provider === 'ollama'
+        ? !!process.env.OLLAMA_URL || provider === primary
+        : false
+
+export const providerResponse = async (prompt: string) => {
+  const primary = (process.env.AI_PROVIDER || (process.env.GROQ_API_KEY ? 'groq' : process.env.GEMINI_API_KEY ? 'gemini' : process.env.ANTHROPIC_API_KEY ? 'anthropic' : 'ollama')).toLowerCase()
+  const allowed = ['gemini', 'anthropic', 'groq', 'ollama']
+  if (!allowed.includes(primary)) throw new Error(`Unsupported AI_PROVIDER "${primary}".`)
+
+  const configuredFallbacks = (process.env.AI_FALLBACK_PROVIDERS || 'gemini,anthropic,groq')
+    .split(',').map(provider => provider.trim().toLowerCase()).filter(provider => allowed.includes(provider))
+  const providers = [...new Set([primary, ...configuredFallbacks])]
+  const failures: string[] = []
+  for (const provider of providers) {
+    if (!providerConfigured(provider, primary)) continue
+    try {
+      return await requestProvider(prompt, provider)
+    } catch (error: any) {
+      failures.push(`${provider}: ${error?.message || 'request failed'}`)
+      console.warn(`AI provider ${provider} failed; trying the next configured provider when available.`)
+    }
+  }
+
+  if (!failures.length) throw new Error('No AI provider is configured. Set an API key for Gemini, Anthropic, or Groq in the backend environment.')
+  if (failures.every(failure => failure.includes('AI quota exceeded'))) {
+    throw new Error('AI quota exceeded on all configured providers. Add quota or configure another provider in the backend environment.')
+  }
+  throw new Error(`AI evaluation could not complete. ${failures.join(' ')}`)
 }
 
 export async function generateTheoryQuestions(sub: any, A: any) {

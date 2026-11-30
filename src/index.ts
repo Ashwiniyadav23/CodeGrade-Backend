@@ -25,9 +25,8 @@ const uploadWorkspaceFiles = (files: Array<{path:string; content:string}>, userI
 
 const readCloudinaryWorkspaceFiles = async (url?: string) => {
   if (!url) return null
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`Cloudinary workspace download returned HTTP ${response.status}.`)
-  const files = await response.json()
+  const buffer = await downloadCloudinaryAsset(url)
+  const files = JSON.parse(buffer.toString('utf8'))
   if (!Array.isArray(files)) throw new Error('Cloudinary workspace data is invalid.')
   return files
 }

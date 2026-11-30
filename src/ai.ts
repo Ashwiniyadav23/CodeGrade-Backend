@@ -41,15 +41,13 @@ async function submissionCode(sub: any) {
   let buf: Buffer | null = null
   if (sub.code_files_url) {
     try {
-      const r = await fetch(sub.code_files_url)
-      if (r.ok) {
-        const files = await r.json()
-        if (Array.isArray(files)) {
-          const code = files.filter((file: any) => typeof file?.path === 'string' && typeof file?.content === 'string')
-            .map((file: any) => `\n=== FILE: ${file.path} ===\n${file.content.slice(0, 12000)}\n`).join('')
-          if (code) return code
-        }
-      } else console.warn(`Workspace source download returned HTTP ${r.status} from Cloudinary.`)
+      const sourceBuffer = await downloadCloudinaryAsset(sub.code_files_url)
+      const files = JSON.parse(sourceBuffer.toString('utf8'))
+      if (Array.isArray(files)) {
+        const code = files.filter((file: any) => typeof file?.path === 'string' && typeof file?.content === 'string')
+          .map((file: any) => `\n=== FILE: ${file.path} ===\n${file.content.slice(0, 12000)}\n`).join('')
+        if (code) return code
+      }
     } catch (error: any) {
       console.warn('Workspace source download from Cloudinary failed:', error?.message || error)
     }

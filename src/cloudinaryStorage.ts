@@ -68,8 +68,30 @@ function publicIdFromUrl(assetUrl: string) {
 
 async function fetchAsset(assetUrl: string) {
   assertOwnedCloudinaryUrl(assetUrl)
-  const response = await fetch(assetUrl)
-  if (!response.ok) throw new Error(`Cloudinary asset download returned HTTP ${response.status}.`)
+  let response = await fetch(assetUrl)
+  if (response.status === 401 || response.status === 403) {
+    // Some Cloudinary environments block unsigned raw delivery. Retry through
+    // Cloudinary's signed download API using the server-side API credentials.
+    const publicStatus = response.status
+    requireCloudinary()
+    const publicId = publicIdFromUrl(assetUrl)
+    const extension = path.extname(publicId)
+    if (!extension) throw new Error(`Cloudinary asset download returned HTTP ${publicStatus}; cannot sign a raw asset without a file extension.`)
+    const signedUrl = cloudinary.utils.private_download_url(
+      // Raw assets include their extension in the public ID.
+      publicId,
+      extension.slice(1),
+      {
+        resource_type: 'raw',
+        type: 'upload',
+        expires_at: Math.floor(Date.now() / 1000) + 300,
+      }
+    )
+    response = await fetch(signedUrl)
+    if (!response.ok) throw new Error(`Cloudinary asset download returned HTTP ${publicStatus}; signed download returned HTTP ${response.status}.`)
+  } else if (!response.ok) {
+    throw new Error(`Cloudinary asset download returned HTTP ${response.status}.`)
+  }
   return Buffer.from(await response.arrayBuffer())
 }
 

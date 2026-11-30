@@ -37,8 +37,39 @@ export function extractSubmissionFiles(buffer: Buffer) {
   return files
 }
 
+async function downloadPublicGithubRepo(repositoryUrl: string): Promise<Buffer> {
+  const url = new URL(repositoryUrl)
+  if (!['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())) {
+    throw new Error('Use a public github.com repository URL.')
+  }
+  const parts = url.pathname.split('/').filter(Boolean)
+  const owner = parts[0]
+  const repo = parts[1]?.replace(/\.git$/i, '')
+  if (!owner || !repo) throw new Error('The GitHub repository URL must include an owner and repository name.')
+
+  const metadata = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'CodeGrade' },
+  })
+  let defaultBranch = ''
+  if (metadata.ok) {
+    const data: any = await metadata.json()
+    defaultBranch = typeof data.default_branch === 'string' ? data.default_branch : ''
+  }
+
+  const candidates = [...new Set([defaultBranch, 'main', 'master'].filter(Boolean))]
+  let lastStatus = metadata.ok ? 404 : metadata.status
+  for (const branch of candidates) {
+    const branchPath = branch.split('/').map(encodeURIComponent).join('/')
+    const response = await fetch(`https://codeload.github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/zip/refs/heads/${branchPath}`)
+    if (response.ok) return Buffer.from(await response.arrayBuffer())
+    lastStatus = response.status
+  }
+  throw new Error(`GitHub could not provide a public ZIP for ${owner}/${repo} (HTTP ${lastStatus}). Check that the repository is public and has a main or master branch.`)
+}
+
 async function submissionCode(sub: any) {
   let buf: Buffer | null = null
+  const readErrors: string[] = []
   if (sub.code_files_url) {
     try {
       const sourceBuffer = await downloadCloudinaryAsset(sub.code_files_url)
@@ -50,6 +81,7 @@ async function submissionCode(sub: any) {
       }
     } catch (error: any) {
       console.warn('Workspace source download from Cloudinary failed:', error?.message || error)
+      readErrors.push(`Workspace source: ${error?.message || 'Cloudinary download failed'}`)
     }
   }
   if (Array.isArray(sub.code_files) && sub.code_files.length) {
@@ -68,6 +100,7 @@ async function submissionCode(sub: any) {
       buf = await downloadCloudinaryAsset(sub.cloudinary_url)
     } catch (error: any) {
       console.warn('Submission ZIP download from Cloudinary failed:', error?.message || error)
+      readErrors.push(`Cloudinary ZIP: ${error?.message || 'download failed'}`)
     }
   }
   if (!buf && sub.file_id && mongoose.connection.db) {
@@ -82,28 +115,27 @@ async function submissionCode(sub: any) {
       })
     } catch (error: any) {
       console.warn('Submission ZIP download from GridFS failed:', error?.message || error)
+      readErrors.push(`Legacy GridFS ZIP: ${error?.message || 'download failed'}`)
     }
   }
   if (!buf && sub.github_url) {
     try {
-      const m = sub.github_url.match(/github\.com\/([^/]+)\/([^/#?]+)/i)
-      if (m) {
-        const r = await fetch(`https://codeload.github.com/${m[1]}/${m[2].replace(/\.git$/, '')}/zip/HEAD`)
-        if (r.ok) buf = Buffer.from(await r.arrayBuffer())
-        else console.warn(`GitHub archive download returned HTTP ${r.status}.`)
-      }
+      buf = await downloadPublicGithubRepo(sub.github_url)
     } catch (error: any) {
       console.warn('Submission ZIP download from GitHub failed:', error?.message || error)
+      readErrors.push(`GitHub repository: ${error?.message || 'download failed'}`)
     }
   }
   if (!buf) {
     console.error('submissionCode: could not read submission. sub fields →', {
       has_code_files: Array.isArray(sub.code_files) && sub.code_files.length > 0,
-      zip_path: sub.zip_path || null,
-      cloudinary_url: sub.cloudinary_url || null,
-      file_id: sub.file_id || null,
-      github_url: sub.github_url || null,
+      has_code_files_url: !!sub.code_files_url,
+      has_zip_path: !!sub.zip_path,
+      has_cloudinary_url: !!sub.cloudinary_url,
+      has_file_id: !!sub.file_id,
+      has_github_url: !!sub.github_url,
     })
+    if (readErrors.length) throw new Error(`Could not read the submitted project. ${readErrors.join(' ')}`)
     throw new Error('No readable submission (upload a ZIP or a public GitHub repo).')
   }
   let code = ''

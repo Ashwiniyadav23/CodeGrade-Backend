@@ -486,16 +486,19 @@ app.get('/api/submissions', auth('admin'), h(async (_q: any, res: any) => {
   // Keep this table response small. Legacy submissions can contain large
   // embedded source archives, but the list only needs these summary fields.
   const subs = await Submission.find().select('assessment student status created_at version')
-    .sort('-created_at').populate('assessment', 'title max_marks').populate('student', 'full_name email batch').lean()
+    .sort('-created_at').populate('assessment', 'title max_marks difficulty language').populate('student', 'full_name email batch').lean()
   const submissionIds = subs.map((s: any) => s._id)
-  const evs = await Evaluation.find({ submission: { $in: submissionIds } }).select('submission total').lean()
-  const totals = new Map(evs.map((ev: any) => [String(ev.submission), ev.total]))
-  res.json(subs.map((s: any) => ({ ...s, id: String(s._id), total: totals.get(String(s._id)) ?? null })))
+  const evs = await Evaluation.find({ submission: { $in: submissionIds } }).select('submission total status').lean()
+  const evaluations = new Map(evs.map((ev: any) => [String(ev.submission), { total: ev.total, status: ev.status }]))
+  res.json(subs.map((s: any) => {
+    const evaluation = evaluations.get(String(s._id))
+    return { ...s, id: String(s._id), total: evaluation?.total ?? null, evaluation_status: evaluation?.status ?? null }
+  }))
 }))
 app.get('/api/submissions/:id', auth('admin'), h(async (req: any, res: any) => {
   const submission = await Submission.findById(req.params.id)
     .select('assessment student status created_at version zip_path file_id cloudinary_url github_url')
-    .populate('assessment', 'title max_marks').populate('student', 'full_name email')
+    .populate('assessment', 'title description max_marks difficulty language deadline rubric questions').populate('student', 'full_name email batch')
   res.json({ submission, evaluation: await Evaluation.findOne({ submission: req.params.id }) })
 }))
 app.get('/api/submissions/:id/download', auth('admin'), h(async (req: any, res: any) => {
